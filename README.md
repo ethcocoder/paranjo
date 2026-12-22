@@ -8,7 +8,7 @@ This is not yet the complete specification. Local media recording/upload/export 
 
 ## Local setup
 
-1. Install Node.js 22 or 24 and npm, Android Studio for Android, and Xcode on macOS for iOS.
+1. Install Node.js 22 or 24 and npm, Java 21 and Android Studio for Android, and Xcode on macOS for iOS. Java is also required by the Firestore Emulator.
 2. Use Node.js 22 or 24 (Node 26 is unsupported by this project), then run `npm install` in the root, `functions/`, and `admin/`.
 3. Edit `src/firebaseConfig.ts`; emulator use is enabled by default, and no real Firebase key is needed for emulator testing.
 4. Start emulators in one terminal with `npm run emulators`. Accept the Firebase CLI emulator download prompt if shown. The project ID is `demo-diary-path-local` (a demo ID to prevent accidental access to production).

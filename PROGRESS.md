@@ -28,7 +28,9 @@ Work order from `documentation.md`:
 - [ ] Telegram health, announcements, and function-error reporting in admin.
 - [x] Emulator config, environment template, setup README updated for bare React Native.
 - [x] Root app dependencies installed under Node 22.
+- [x] Public GitHub repo created and pushed at `https://github.com/ethcocoder/paranjo`.
+- [ ] Firestore rules test command attempted; blocked because Java is not installed. Native Android build also lacks Java/Android SDK; iOS requires macOS/Xcode.
 
 ## Known uncompleted work
 
-The original Expo web requirement was superseded by the user's request for bare React Native; web is not in the target. Local media and phone-side Telegram download/acknowledgement, exact design parity, complete admin workflows, and reduced-motion/offline behavior remain incomplete. App/Functions/admin type checks passed; Functions and admin web builds passed; time unit tests passed. Firestore emulator tests and native acceptance are pending. No real credentials or deployments were used.
+The original Expo web requirement was superseded by the user's request for bare React Native; web is not in the target. Local media and phone-side Telegram download/acknowledgement, exact design parity, complete admin workflows, and reduced-motion/offline behavior remain incomplete. App/Functions/admin type checks passed; Functions and admin web builds passed; time unit tests passed. Firestore emulator tests were attempted but could not start because Java is absent. No real credentials or deployments were used.
