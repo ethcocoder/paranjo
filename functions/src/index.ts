@@ -10,7 +10,7 @@ initializeApp();
 const db = getFirestore();
 const botToken = defineSecret("TELEGRAM_BOT_TOKEN");
 const webhookSecret = defineSecret("TELEGRAM_WEBHOOK_SECRET");
-async function telegram(method: string, body: Record<string, unknown>) {
+async function telegram(method: string, body: Record<string, unknown>): Promise<{ ok: boolean; result?: { file_path?: string; username?: string; id?: number; url?: string } }> {
   const response = await fetch(`https://api.telegram.org/bot${botToken.value()}/${method}`, {
     method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
   });
@@ -111,7 +111,52 @@ export const createLinkCode = onCall(async request => {
   await db.collection("linkCodes").doc(code).set({ uid: request.auth.uid, expiresAt: new Date(Date.now() + 10 * 60_000) });
   return { code, expiresAt: Date.now() + 10 * 60_000 };
 });
-export const downloadTelegramMedia = onRequest({ secrets: [botToken] }, async (req, res) => {
+export const telegramBotInfo = onCall({ secrets: [botToken] }, async request => {
+  if (!request.auth) throw new HttpsError("unauthenticated", "Sign-in required.");
+  try {
+    const response = await telegram("getMe", {});
+    if (!response.ok || !response.result?.username) throw new Error("Telegram bot username unavailable");
+    return { username: response.result.username };
+  } catch {
+    throw new HttpsError("failed-precondition", "Configure TELEGRAM_BOT_TOKEN before connecting Telegram.");
+  }
+});
+export const activateTelegramWebhook = onCall({ secrets: [botToken, webhookSecret] }, async request => {
+  if (!request.auth) throw new HttpsError("unauthenticated", "Sign-in required.");
+  const project = process.env.GCLOUD_PROJECT;
+  if (!project) throw new HttpsError("failed-precondition", "Firebase project is unavailable.");
+  try {
+    const result = await telegram("setWebhook", {
+      url: `https://us-central1-${project}.cloudfunctions.net/telegramWebhook`,
+      secret_token: webhookSecret.value(),
+      allowed_updates: ["message"],
+    });
+    if (!result.ok) throw new Error("setWebhook returned false");
+    return { ok: true };
+  } catch {
+    throw new HttpsError("failed-precondition", "Could not activate the Telegram webhook. Check the bot token and webhook secret.");
+  }
+});
+export const telegramWebhookStatus = onCall({ secrets: [botToken] }, async request => {
+  if (!request.auth) throw new HttpsError("unauthenticated", "Sign-in required.");
+  try {
+    const result = await telegram("getWebhookInfo", {});
+    return { configured: Boolean(result.ok && result.result?.url), url: result.result?.url ?? null };
+  } catch {
+    throw new HttpsError("failed-precondition", "Could not read Telegram webhook status.");
+  }
+});
+export const unlinkTelegram = onCall(async request => {
+  if (!request.auth) throw new HttpsError("unauthenticated", "Sign-in required.");
+  const chats = await db.collection("telegramChats").where("uid", "==", request.auth.uid).get();
+  const batch = db.batch();
+  chats.docs.forEach(chat => batch.delete(chat.ref));
+  batch.update(db.collection("users").doc(request.auth.uid), { telegramLinked: false });
+  await batch.commit();
+  await db.collection("auditLog").add({ actor: request.auth.uid, action: "telegram-unlink-self", target: request.auth.uid, at: FieldValue.serverTimestamp() });
+  return { ok: true };
+});
+export const downloadTelegramMedia = onRequest({ secrets: [botToken], cors: true }, async (req, res) => {
   if (req.method !== "GET") { res.status(405).send("Use GET"); return; }
   const authorization = req.get("Authorization") || "";
   if (!authorization.startsWith("Bearer ")) { res.status(401).send("Sign-in required"); return; }
