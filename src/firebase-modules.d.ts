@@ -1,6 +1,10 @@
 declare module "firebase/auth" {
   import type { FirebaseApp } from "firebase/app";
-  export interface User { uid: string; email: string | null; }
+  export interface User {
+    uid: string;
+    email: string | null;
+    getIdTokenResult(): Promise<{ claims: Record<string, unknown> }>;
+  }
   export interface Auth { currentUser: User | null; }
   export interface UserCredential { user: User; }
   export function initializeAuth(app: FirebaseApp, options: { persistence: unknown }): Auth;
