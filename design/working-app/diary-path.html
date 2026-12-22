@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Diary Path</title>
+<meta name="claude:search" content="A diary laid out as a climbing path of ten-minute circles. Tap a circle to save a name, text, link or photo, and name each hour and day. Warm, rounded, game-like journal with a lined notebook view.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{--bg:#fff6ea;--ink:#43264a;--card:#fff;--line:#b9d3ea;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#241a2b;--ink:#fff1e4;--card:#352840;--line:#54456a;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#241a2b;--ink:#fff1e4;--card:#352840;--line:#54456a;color-scheme:dark}
+body{margin:0;background:var(--bg);color:var(--ink);font:700 16px system-ui,sans-serif}
+main{max-width:420px;margin:auto;padding:16px;text-align:center}
+button,input,textarea{font:inherit;color:var(--ink);background:var(--card);border:0;border-radius:18px;padding:12px;box-sizing:border-box}
+.row{display:flex;gap:8px;align-items:center;justify-content:space-between;margin:8px 0}
+.row input{flex:1;min-width:0;text-align:center}
+.dot{display:block;width:76px;height:76px;border-radius:46% 54% 50% 50%;margin:14px auto;position:relative}
+.done{background:#8fdcb4;color:#43264a}.now{background:#ff8f73;color:#43264a;box-shadow:0 0 0 8px #ffd66b}.skip{border:3px dashed #a98bd9}
+.dot:disabled{opacity:.4}
+dialog{border:0;border-radius:28px;background:var(--bg);color:var(--ink);width:min(340px,90vw)}
+dialog>*{width:100%;margin:6px 0}
+img{max-width:100%;border-radius:14px}
+#book{text-align:left;white-space:pre-wrap;overflow-wrap:anywhere;line-height:32px;background:repeating-linear-gradient(var(--card) 0 31px,var(--line) 31px 32px);padding:0 16px;border-radius:14px}
+</style>
+</head>
+<body>
+<main>
+<div class="row"><button id="pd" aria-label="Previous day">‹</button><b id="day"></b><button id="nd" aria-label="Next day">›</button></div>
+<div class="row"><input id="dn" aria-label="Name this day" placeholder="Name this day…"></div>
+<div class="row"><button id="ph" aria-label="Earlier hour">‹</button><b id="hour"></b><button id="nh" aria-label="Later hour">›</button></div>
+<div class="row"><input id="hn" aria-label="Name this hour" placeholder="Name this hour…"></div>
+<div id="path"></div>
+<p id="msg" role="status"></p>
+<div id="book"></div>
+</main>
+<dialog id="pop">
+<b id="when"></b>
+<input id="name" aria-label="Name this moment" placeholder="Name this moment…">
+<textarea id="text" aria-label="What happened" placeholder="What happened?" rows="4"></textarea>
+<input id="link" aria-label="Link" placeholder="Paste a link (optional)">
+<label>Photo <input id="photo" type="file" accept="image/*"></label>
+<img id="prev" alt="Saved photo" hidden>
+<button id="save" style="background:#8fdcb4;color:#43264a">Save memory</button>
+<button id="close">Close</button>
+</dialog>
+<script>
+const $=id=>document.getElementById(id), pad=n=>String(n).padStart(2,'0');
+let db={start:null,m:{},n:{}}, key, pic='';
+try{db=JSON.parse(localStorage.getItem('diary'))||db}catch(e){}
+const midnight=d=>new Date(d.getFullYear(),d.getMonth(),d.getDate());
+const dkey=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
+if(!db.start)db.start=dkey(new Date());
+let day=midnight(new Date()), hr=new Date().getHours();
+const first=()=>new Date(db.start+'T00:00');
+function store(){try{localStorage.setItem('diary',JSON.stringify(db));$('msg').textContent='';return true}catch(e){$('msg').textContent='Could not save on this device. Storage may be full or blocked.';return false}}
+function draw(){
+  const now=new Date(), k=dkey(day);
+  $('day').textContent='Day '+(Math.round((day-first())/864e5)+1)+' · '+day.toLocaleDateString();
+  $('hour').textContent=pad(hr)+':00';
+  $('dn').value=db.n[k]||'';$('hn').value=db.n[k+' '+hr]||'';
+  $('pd').disabled=day<=first();$('nd').disabled=day>=midnight(now);
+  $('ph').disabled=hr===0;$('nh').disabled=hr===23;
+  $('path').replaceChildren(...[50,40,30,20,10,0].map(min=>{
+    const t=new Date(day);t.setHours(hr,min);
+    const id=k+' '+pad(hr)+':'+pad(min), e=db.m[id], b=document.createElement('button');
+    const isNow=now>=t&&now-t<6e5;
+    b.className='dot '+(e?'done':isNow?'now':t<now?'skip':'');
+    b.style.left=(min%20?50:-50)+'px';
+    b.textContent=e?'✓ :'+pad(min):':'+pad(min);
+    b.disabled=t>now;
+    b.setAttribute('aria-label',id+(e?' filled':b.disabled?' locked':' empty'));
+    b.onclick=()=>open(id);
+    return b}));
+  $('book').textContent=Object.keys(db.m).filter(i=>i.startsWith(k)).sort().map(i=>{const e=db.m[i];return i.slice(11)+'  '+[e.name,e.text,e.link,e.pic?'(photo)':''].filter(Boolean).join(' · ')}).join('\n')||'Your notebook for this day is empty.';
+}
+function open(id){
+  key=id;const e=db.m[id]||{};pic=e.pic||'';
+  $('when').textContent=id;$('name').value=e.name||'';$('text').value=e.text||'';$('link').value=e.link||'';$('photo').value='';
+  $('prev').hidden=!pic;if(pic)$('prev').src=pic;
+  $('pop').showModal();
+}
+$('photo').onchange=ev=>{
+  const f=ev.target.files[0];if(!f)return;
+  const img=new Image(), url=URL.createObjectURL(f);
+  img.onload=()=>{const s=Math.min(1,800/Math.max(img.width,img.height)),c=document.createElement('canvas');c.width=img.width*s;c.height=img.height*s;c.getContext('2d').drawImage(img,0,0,c.width,c.height);pic=c.toDataURL('image/jpeg',.7);$('prev').src=pic;$('prev').hidden=false;URL.revokeObjectURL(url)};
+  img.src=url;
+};
+$('save').onclick=()=>{
+  const e={name:$('name').value.trim(),text:$('text').value.trim(),link:$('link').value.trim(),pic}, old=db.m[key];
+  if(e.name||e.text||e.link||e.pic)db.m[key]=e;else delete db.m[key];
+  if(store()){$('pop').close();draw()}else{if(old)db.m[key]=old;else delete db.m[key];alertInPop()}
+};
+function alertInPop(){$('when').textContent='Not saved: storage is full or blocked.'}
+$('close').onclick=()=>$('pop').close();
+$('dn').onchange=()=>{db.n[dkey(day)]=$('dn').value;store()};
+$('hn').onchange=()=>{db.n[dkey(day)+' '+hr]=$('hn').value;store()};
+const moveDay=n=>{day.setDate(day.getDate()+n);draw()};
+$('pd').onclick=()=>moveDay(-1);$('nd').onclick=()=>moveDay(1);
+$('ph').onclick=()=>{hr--;draw()};$('nh').onclick=()=>{hr++;draw()};
+store();draw();
+setInterval(()=>{if(!$('pop').open&&document.activeElement.tagName!=='INPUT')draw()},30000);
+</script>
+</body>
+</html>

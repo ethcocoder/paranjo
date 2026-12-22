@@ -1,0 +1,1 @@
+export const colors = { cream: "#fff6ea", plum: "#43264a", peach: "#ffc6a8", coral: "#ff8f73", mint: "#8fdcb4", butter: "#ffd66b", lilac: "#d9c8ff", sky: "#bde3ff", locked: "#efe3da", white: "#ffffff" };
