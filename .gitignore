@@ -16,4 +16,5 @@ diary-path-designs.zip
 *.keystore
 *.jks
 *.xcuserstate
+*.tsbuildinfo
 .DS_Store
