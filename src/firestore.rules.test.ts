@@ -12,6 +12,7 @@ beforeAll(async () => {
 beforeEach(async () => {
   await env.clearFirestore();
   await env.withSecurityRulesDisabled(async context => {
+    await context.firestore().doc("users/owner").set({ email: "owner@example.com", createdAt: "2026-01-01T00:00:00.000Z", lastActive: "2026-01-01T00:00:00.000Z", disabled: false, telegramLinked: false });
     await context.firestore().doc("users/owner/entries/slot").set({ text: "private" });
   });
 });
@@ -25,6 +26,11 @@ describe("Firestore ownership rules", () => {
   it("blocks other users and admins from reading entries", async () => {
     await expect(env.authenticatedContext("other").firestore().doc("users/owner/entries/slot").get()).rejects.toBeDefined();
     await expect(env.authenticatedContext("admin", { admin: true }).firestore().doc("users/owner/entries/slot").get()).rejects.toBeDefined();
+  });
+  it("allows admins to read account profiles but not modify them", async () => {
+    const db = env.authenticatedContext("admin", { admin: true }).firestore();
+    expect((await db.doc("users/owner").get()).data()?.email).toBe("owner@example.com");
+    await expect(db.doc("users/owner").update({ disabled: true })).rejects.toBeDefined();
   });
   it("blocks clients from server-owned Telegram and audit collections", async () => {
     const db = env.authenticatedContext("owner").firestore();

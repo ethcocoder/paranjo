@@ -138,7 +138,7 @@ export const activateTelegramWebhook = onCall({ secrets: [botToken, webhookSecre
   }
 });
 export const telegramWebhookStatus = onCall({ secrets: [botToken] }, async request => {
-  if (!request.auth) throw new HttpsError("unauthenticated", "Sign-in required.");
+  await adminOnly(request.auth?.uid);
   try {
     const result = await telegram("getWebhookInfo", {});
     return { configured: Boolean(result.ok && result.result?.url), url: result.result?.url ?? null };
@@ -193,16 +193,33 @@ export const adminOverview = onCall(async request => {
 });
 export const adminListUsers = onCall(async request => {
   await adminOnly(request.auth?.uid);
-  const authUsers = await getAuth().listUsers(1000);
+  const pageToken = typeof request.data?.pageToken === "string" ? request.data.pageToken : undefined;
+  const authUsers = await getAuth().listUsers(1000, pageToken);
   const records = await Promise.all(authUsers.users.map(async account => {
     const profile = await db.collection("users").doc(account.uid).get();
     return {
       uid: account.uid, email: account.email ?? "", createdAt: account.metadata.creationTime,
       lastActive: account.metadata.lastSignInTime ?? "", disabled: account.disabled,
-      telegramLinked: profile.get("telegramLinked") === true,
+      telegramLinked: profile.get("telegramLinked") === true, isAdmin: account.customClaims?.admin === true,
     };
   }));
-  return { users: records };
+  return { users: records, nextPageToken: authUsers.pageToken ?? null };
+});
+export const adminDataSummary = onCall(async request => {
+  await adminOnly(request.auth?.uid);
+  const [accounts, entries, labels, inbox] = await Promise.all([
+    db.collection("users").count().get(),
+    db.collectionGroup("entries").count().get(),
+    db.collectionGroup("labels").count().get(),
+    db.collectionGroup("inbox").count().get(),
+  ]);
+  return {
+    accounts: accounts.data().count,
+    moments: entries.data().count,
+    labels: labels.data().count,
+    inboxItems: inbox.data().count,
+    generatedAt: new Date().toISOString(),
+  };
 });
 export const adminAuditLog = onCall(async request => {
   await adminOnly(request.auth?.uid);
@@ -211,18 +228,54 @@ export const adminAuditLog = onCall(async request => {
 });
 export const adminSetDisabled = onCall(async request => {
   await adminOnly(request.auth?.uid);
-  const { uid, disabled } = request.data as { uid: string; disabled: boolean };
+  const { uid, disabled } = request.data as { uid?: string; disabled?: boolean };
+  if (typeof uid !== "string" || !uid || typeof disabled !== "boolean") throw new HttpsError("invalid-argument", "A user and valid account status are required.");
+  if (uid === request.auth!.uid) throw new HttpsError("failed-precondition", "You cannot change your own admin account status.");
+  const target = await getAuth().getUser(uid);
+  if (target.customClaims?.admin === true) throw new HttpsError("permission-denied", "Admin accounts cannot be changed here.");
   await getAuth().updateUser(uid, { disabled });
-  await db.collection("users").doc(uid).update({ disabled });
+  await db.collection("users").doc(uid).set({ disabled }, { merge: true });
   await db.collection("auditLog").add({ actor: request.auth!.uid, action: disabled ? "disable" : "enable", target: uid, at: FieldValue.serverTimestamp() }); return { ok: true };
 });
 export const adminDeleteUser = onCall(async request => {
   await adminOnly(request.auth?.uid);
-  const { uid } = request.data as { uid: string };
+  const { uid } = request.data as { uid?: string };
+  if (typeof uid !== "string" || !uid) throw new HttpsError("invalid-argument", "A user is required.");
+  if (uid === request.auth!.uid) throw new HttpsError("failed-precondition", "You cannot delete your own admin account.");
+  if ((await getAuth().getUser(uid)).customClaims?.admin === true) throw new HttpsError("permission-denied", "Admin accounts cannot be deleted here.");
   const chats = await db.collection("telegramChats").where("uid", "==", uid).get();
-  const batch = db.batch(); chats.docs.forEach(chat => batch.delete(chat.ref)); await batch.commit();
+  if (chats.size) { const batch = db.batch(); chats.docs.forEach(chat => batch.delete(chat.ref)); await batch.commit(); }
   const userRef = db.collection("users").doc(uid);
   await db.recursiveDelete(userRef);
   await getAuth().deleteUser(uid);
   await db.collection("auditLog").add({ actor: request.auth!.uid, action: "delete-account", target: uid, at: FieldValue.serverTimestamp() }); return { ok: true };
+});
+export const adminListAnnouncements = onCall(async request => {
+  await adminOnly(request.auth?.uid);
+  const snapshot = await db.collection("announcements").orderBy("updatedAt", "desc").limit(100).get();
+  return { announcements: snapshot.docs.map(item => ({ id: item.id, title: item.get("title"), message: item.get("message"), active: item.get("active") === true, updatedAt: asDate(item.get("updatedAt"))?.toISOString() ?? "" })) };
+});
+export const adminSaveAnnouncement = onCall(async request => {
+  await adminOnly(request.auth?.uid);
+  const { id, title, message, active } = request.data as { id?: string; title?: string; message?: string; active?: boolean };
+  const cleanTitle = typeof title === "string" ? title.trim() : "";
+  const cleanMessage = typeof message === "string" ? message.trim() : "";
+  if (!cleanTitle || cleanTitle.length > 80 || !cleanMessage || cleanMessage.length > 500 || typeof active !== "boolean") {
+    throw new HttpsError("invalid-argument", "Add a title (up to 80 characters), message (up to 500 characters), and status.");
+  }
+  const ref = id ? db.collection("announcements").doc(id) : db.collection("announcements").doc();
+  if (id && !(await ref.get()).exists) throw new HttpsError("not-found", "Announcement not found.");
+  await ref.set({ title: cleanTitle, message: cleanMessage, active, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+  await db.collection("auditLog").add({ actor: request.auth!.uid, action: active ? "publish-announcement" : "save-announcement-draft", target: ref.id, at: FieldValue.serverTimestamp() });
+  return { id: ref.id, ok: true };
+});
+export const adminDeleteAnnouncement = onCall(async request => {
+  await adminOnly(request.auth?.uid);
+  const { id } = request.data as { id?: string };
+  if (typeof id !== "string" || !id) throw new HttpsError("invalid-argument", "An announcement is required.");
+  const ref = db.collection("announcements").doc(id);
+  if (!(await ref.get()).exists) throw new HttpsError("not-found", "Announcement not found.");
+  await ref.delete();
+  await db.collection("auditLog").add({ actor: request.auth!.uid, action: "delete-announcement", target: id, at: FieldValue.serverTimestamp() });
+  return { ok: true };
 });

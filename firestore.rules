@@ -2,8 +2,11 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
     function signedIn(uid) { return request.auth != null && request.auth.uid == uid; }
+    function isAdmin() { return request.auth != null && request.auth.token.admin == true; }
     match /users/{uid} {
-      allow read: if signedIn(uid);
+      // Admins can see account metadata at this document only. Nested diary
+      // collections remain owner-only under the rule below.
+      allow read: if signedIn(uid) || isAdmin();
       allow create: if signedIn(uid)
         && request.resource.data.keys().hasAll(['email', 'createdAt', 'lastActive', 'startDate', 'timezone', 'disabled', 'telegramLinked'])
         && request.resource.data.keys().hasOnly(['email', 'createdAt', 'lastActive', 'startDate', 'timezone', 'disabled', 'telegramLinked'])
@@ -15,6 +18,10 @@ service cloud.firestore {
       match /{collection}/{doc} {
         allow read, write: if signedIn(uid) && collection in ['entries', 'labels', 'inbox'];
       }
+    }
+    match /announcements/{id} {
+      allow read: if request.auth != null && resource.data.active == true;
+      allow write: if false;
     }
     match /telegramChats/{id} { allow read, write: if false; }
     match /linkCodes/{id} { allow read, write: if false; }

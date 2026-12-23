@@ -5,7 +5,7 @@ declare module "firebase/auth" {
     email: string | null;
     displayName: string | null;
     getIdToken(forceRefresh?: boolean): Promise<string>;
-    getIdTokenResult(): Promise<{ claims: Record<string, unknown> }>;
+    getIdTokenResult(forceRefresh?: boolean): Promise<{ claims: Record<string, unknown> }>;
   }
   export interface Auth { currentUser: User | null; }
   export interface UserCredential { user: User; }
